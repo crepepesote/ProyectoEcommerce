@@ -29,7 +29,7 @@ const handleConfirmation = async (req, res) => {
     }
 
     const orderId = x_id_invoice;
-    const status = x_response.toLowerCase(); // "aceptada", "rechazada", "pendiente"
+    const status = x_response.toLowerCase();
 
     // Mapear estados de ePayco a nuestros estados
     let mappedStatus = 'pendiente';
@@ -42,13 +42,33 @@ const handleConfirmation = async (req, res) => {
     // Buscar si ya existe transacción para esta orden
     let transaction = await Transaction.findOne({ where: { orderId } });
 
+    // Variable para guardar el email
+    let userEmail = null;
+
     if (transaction) {
-      // Actualizar transacción existente
+      // PRESERVAR EL EMAIL ANTES DE ACTUALIZAR
+      try {
+        const existingData = JSON.parse(transaction.data);
+        userEmail = existingData.userEmail;
+        console.log(`📧 Email preservado de transacción: ${userEmail}`);
+      } catch (e) {
+        console.warn('⚠️  No se pudo extraer userEmail de transaction.data existente');
+      }
+
+      // COMBINAR DATOS: Preservar email + agregar datos del webhook
+      const updatedData = {
+        ...(transaction.data ? JSON.parse(transaction.data) : {}),
+        webhookData: data,
+        lastUpdated: new Date().toISOString()
+      };
+
       transaction.status = mappedStatus;
       transaction.epaycoTransactionId = x_transaction_id;
-      transaction.data = JSON.stringify(data);
+      transaction.data = JSON.stringify(updatedData);
       await transaction.save();
+      
       console.log(`✅ Transacción ${transaction.id} actualizada`);
+      console.log(`   - Email preservado: ${userEmail}`);
     } else {
       // Crear nueva transacción
       transaction = await Transaction.create({
@@ -57,7 +77,10 @@ const handleConfirmation = async (req, res) => {
         epaycoTransactionId: x_transaction_id,
         status: mappedStatus,
         amount: parseFloat(x_amount),
-        data: JSON.stringify(data),
+        data: JSON.stringify({
+          webhookData: data,
+          createdAt: new Date().toISOString()
+        }),
       });
       console.log(`✅ Transacción ${transaction.id} creada`);
     }
@@ -65,6 +88,20 @@ const handleConfirmation = async (req, res) => {
     // 🔥 Publicar evento a Kafka si el pago fue aprobado
     if (mappedStatus === 'aprobado' && produce) {
       try {
+        // Si no tenemos el email aún, intentar extraerlo de los datos actuales
+        if (!userEmail) {
+          try {
+            const transactionData = JSON.parse(transaction.data);
+            userEmail = transactionData.userEmail;
+          } catch (e) {
+            console.warn('⚠️  No se pudo extraer userEmail de transaction.data');
+          }
+        }
+
+        if (!userEmail) {
+          console.error('❌ No se encontró userEmail para enviar en el evento');
+        }
+
         const event = {
           eventId: uuidv4(),
           eventType: 'payment.completed',
@@ -74,6 +111,7 @@ const handleConfirmation = async (req, res) => {
           payload: {
             orderId,
             transactionId: transaction.id,
+            userEmail,
             amount: parseFloat(x_amount),
             reference: x_ref_payco,
             approvalCode: x_approval_code,
@@ -81,7 +119,7 @@ const handleConfirmation = async (req, res) => {
         };
 
         await produce('payment-completed', event);
-        console.log('✅ Evento payment.completed publicado');
+        console.log(`✅ Evento payment.completed publicado (email: ${userEmail})`);
       } catch (kErr) {
         console.warn('⚠️  Error publicando evento payment.completed:', kErr.message);
       }

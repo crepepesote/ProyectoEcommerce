@@ -10,7 +10,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Rutas
-app.use('/api/payments', paymentRoutes);
+app.use('/payments', paymentRoutes);
 
 // Health check
 app.get('/health', (req, res) => res.json({ ok: true, service: 'payment-service' }));

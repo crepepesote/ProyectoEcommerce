@@ -12,7 +12,7 @@ app.use(cors());
 // ⬇️ MUEVE LOS PROXIES ANTES DEL BODY-PARSER
 app.use('/api/auth', authProxy);
 app.use('/api/store', storeProxy);
-app.use('/api/payment', paymentProxy);
+app.use('/api/payments', paymentProxy);
 
 // ⬇️ BODY-PARSER DESPUÉS DE LOS PROXIES
 app.use(bodyParser.json());
