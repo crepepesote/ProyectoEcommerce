@@ -21,7 +21,7 @@ const register = async (req, res) => {
 
     const newUser = await User.create({ name, email, passwordHash });
 
-    // 🔥 Emitir evento user-registered (para que store-service lo consuma)
+    // 🔥 Emitir evento user-registered
     if (produce) {
       const event = {
         eventId: uuidv4(),
@@ -37,14 +37,29 @@ const register = async (req, res) => {
         },
       };
       try {
-        await produce("user-registered", event); // ⬅️ Cambio de topic
+        await produce("user-registered", event);
         console.log("✅ Evento user-registered publicado en Kafka");
       } catch (kErr) {
         console.warn("⚠️  Error publicando user-registered:", kErr.message || kErr);
       }
     }
 
-    res.status(201).json({ message: "Usuario creado", userId: newUser.id });
+    // ⬅️ TAMBIÉN GENERAR TOKEN AL REGISTRARSE (opcional pero recomendado)
+    const token = jwt.sign(
+      { 
+        id: newUser.id, 
+        email: newUser.email, // ⬅️ AGREGAR EMAIL
+        role: newUser.role || "user" 
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "2h" }
+    );
+
+    res.status(201).json({ 
+      message: "Usuario creado", 
+      userId: newUser.id,
+      token // ⬅️ DEVOLVER TOKEN (opcional)
+    });
   } catch (err) {
     console.error("💥 ERROR EN REGISTER:", err);
     res.status(500).json({ error: "Error al registrar usuario" });
@@ -61,13 +76,28 @@ const login = async (req, res) => {
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) return res.status(401).json({ error: "Credenciales inválidas" });
 
+    // ⬅️ AGREGAR EMAIL AL TOKEN
     const token = jwt.sign(
-      { id: user.id, role: user.role }, 
+      { 
+        id: user.id, 
+        email: user.email, // ⬅️ AGREGAR ESTA LÍNEA
+        role: user.role 
+      }, 
       process.env.JWT_SECRET, 
       { expiresIn: "2h" }
     );
 
-    res.json({ token });
+    console.log(`✅ Login exitoso: ${user.email}`); // ⬅️ LOG OPCIONAL
+
+    res.json({ 
+      token,
+      user: { // ⬅️ OPCIONAL: Devolver info del usuario
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role
+      }
+    });
   } catch (err) {
     console.error("💥 ERROR EN LOGIN:", err);
     res.status(500).json({ error: "Error al iniciar sesión" });

@@ -25,7 +25,9 @@ const getOrders = async (req, res) => {
     res.json(orders);
   } catch (error) {
     console.error("Error al obtener las órdenes:", error);
-    res.status(500).json({ message: "Error al obtener las órdenes", error: error.message });
+    res
+      .status(500)
+      .json({ message: "Error al obtener las órdenes", error: error.message });
   }
 };
 
@@ -35,6 +37,7 @@ const addOrder = async (req, res) => {
   try {
     const { products } = req.body;
     const userId = req.user.id;
+    const userEmail = req.user.email; // ⬅️ AGREGAR ESTA LÍNEA
 
     if (!Array.isArray(products) || products.length === 0) {
       await t.rollback();
@@ -46,15 +49,22 @@ const addOrder = async (req, res) => {
 
     // Validar y preparar detalles
     for (const item of products) {
-      const product = await Product.findByPk(item.productId || item.id, { transaction: t, lock: t.LOCK.UPDATE });
+      const product = await Product.findByPk(item.productId || item.id, {
+        transaction: t,
+        lock: t.LOCK.UPDATE,
+      });
       if (!product) {
         await t.rollback();
-        return res.status(404).json({ message: `Producto con ID ${item.id} no encontrado` });
+        return res
+          .status(404)
+          .json({ message: `Producto con ID ${item.id} no encontrado` });
       }
 
       if (product.stock < item.quantity) {
         await t.rollback();
-        return res.status(400).json({ message: `Stock insuficiente para ${product.name}` });
+        return res
+          .status(400)
+          .json({ message: `Stock insuficiente para ${product.name}` });
       }
 
       total += Number(product.price) * Number(item.quantity);
@@ -94,7 +104,15 @@ const addOrder = async (req, res) => {
     await t.commit();
 
     // Emitir evento a Kafka (si produce está disponible)
+    // Justo antes de publicar el evento
     if (produce) {
+      const userEmail = req.user.email; // Asegúrate que esté aquí
+
+      console.log("📤 Preparando evento order.created:");
+      console.log("   - userId:", userId);
+      console.log("   - userEmail:", userEmail); // ⬅️ AGREGAR ESTE LOG
+      console.log("   - orderId:", newOrder.id);
+
       const event = {
         eventId: uuidv4(),
         eventType: "order.created",
@@ -104,18 +122,22 @@ const addOrder = async (req, res) => {
         payload: {
           orderId: newOrder.id,
           userId,
+          userEmail, // ⬅️ VERIFICAR QUE ESTÉ AQUÍ
           total,
           details: orderDetails,
         },
       };
 
       try {
-        // topic 'orders' — tu producer puede recibir topic + event
-        await produce("orders", event);
-        console.log("Evento order.created enviado a Kafka");
+        await produce("order.created", event);
+        console.log(
+          `✅ Evento order.created enviado a Kafka con email: ${userEmail}`
+        );
       } catch (kErr) {
-        console.warn("No se pudo publicar evento order.created:", kErr.message || kErr);
-        // NO hacemos rollback: ya se creó la orden. Podrías persistir evento para retry.
+        console.warn(
+          "No se pudo publicar evento order.created:",
+          kErr.message || kErr
+        );
       }
     }
 
@@ -131,7 +153,9 @@ const addOrder = async (req, res) => {
     } catch (rErr) {
       console.error("Error al hacer rollback:", rErr);
     }
-    res.status(500).json({ message: "Error al crear la orden", error: error.message });
+    res
+      .status(500)
+      .json({ message: "Error al crear la orden", error: error.message });
   }
 };
 
@@ -147,12 +171,15 @@ const getOrderById = async (req, res) => {
     });
 
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
-    if (order.userId !== req.user.id) return res.status(403).json({ message: "No autorizado" });
+    if (order.userId !== req.user.id)
+      return res.status(403).json({ message: "No autorizado" });
 
     res.json(order);
   } catch (error) {
     console.error("Error al obtener orden:", error);
-    res.status(500).json({ message: "Error interno del servidor", error: error.message });
+    res
+      .status(500)
+      .json({ message: "Error interno del servidor", error: error.message });
   }
 };
 
@@ -163,11 +190,14 @@ const updateOrder = async (req, res) => {
 
   try {
     const order = await Orders.findByPk(id, {
-      include: [{ model: Product, through: { attributes: ["quantity", "price"] } }],
+      include: [
+        { model: Product, through: { attributes: ["quantity", "price"] } },
+      ],
     });
 
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
-    if (order.userId !== req.user.id) return res.status(403).json({ message: "No autorizado" });
+    if (order.userId !== req.user.id)
+      return res.status(403).json({ message: "No autorizado" });
 
     if (!status || !["pendiente", "pagado", "cancelado"].includes(status)) {
       return res.status(400).json({ message: "Estado inválido" });
@@ -205,7 +235,9 @@ const updateOrder = async (req, res) => {
     res.status(200).json(order);
   } catch (error) {
     console.error("Error al actualizar orden:", error);
-    res.status(500).json({ message: "Error interno del servidor", error: error.message });
+    res
+      .status(500)
+      .json({ message: "Error interno del servidor", error: error.message });
   }
 };
 
@@ -216,13 +248,18 @@ const modifyOrderProducts = async (req, res) => {
 
   try {
     const order = await Orders.findByPk(id, {
-      include: [{ model: Product, through: { attributes: ["quantity", "price"] } }],
+      include: [
+        { model: Product, through: { attributes: ["quantity", "price"] } },
+      ],
     });
 
     if (!order) return res.status(404).json({ message: "Orden no encontrada" });
-    if (order.userId !== req.user.id) return res.status(403).json({ message: "No autorizado" });
+    if (order.userId !== req.user.id)
+      return res.status(403).json({ message: "No autorizado" });
     if (order.status !== "pendiente")
-      return res.status(400).json({ message: "Solo se pueden modificar órdenes pendientes" });
+      return res
+        .status(400)
+        .json({ message: "Solo se pueden modificar órdenes pendientes" });
 
     // Eliminar detalles previos
     await OrderDetail.destroy({ where: { orderId: id } });
@@ -258,7 +295,9 @@ const modifyOrderProducts = async (req, res) => {
     res.json(updated);
   } catch (error) {
     console.error("Error al modificar productos de orden:", error);
-    res.status(500).json({ message: "Error interno del servidor", error: error.message });
+    res
+      .status(500)
+      .json({ message: "Error interno del servidor", error: error.message });
   }
 };
 
@@ -268,13 +307,18 @@ const deleteOrder = async (req, res) => {
 
   try {
     const order = await Orders.findByPk(id, {
-      include: [{ model: Product, through: { attributes: ["quantity", "price"] } }],
+      include: [
+        { model: Product, through: { attributes: ["quantity", "price"] } },
+      ],
     });
 
     if (!order) return res.status(404).json({ error: "Orden no encontrada" });
-    if (order.userId !== req.user.id) return res.status(403).json({ message: "No autorizado" });
+    if (order.userId !== req.user.id)
+      return res.status(403).json({ message: "No autorizado" });
     if (order.status !== "pendiente")
-      return res.status(400).json({ message: "Solo se pueden eliminar órdenes pendientes" });
+      return res
+        .status(400)
+        .json({ message: "Solo se pueden eliminar órdenes pendientes" });
 
     for (const item of order.Products) {
       const product = await Product.findByPk(item.id);
@@ -288,7 +332,9 @@ const deleteOrder = async (req, res) => {
     res.status(204).send();
   } catch (error) {
     console.error("Error al eliminar orden:", error);
-    res.status(500).json({ error: "Error interno del servidor al eliminar orden" });
+    res
+      .status(500)
+      .json({ error: "Error interno del servidor al eliminar orden" });
   }
 };
 

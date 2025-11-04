@@ -5,7 +5,8 @@ const { subscribeToTopics, startConsuming } = require('./src/kafka/consumer');
 const { 
   handleUserRegistered, 
   handleUserUpdated, 
-  handleUserDeleted 
+  handleUserDeleted,
+  handlePaymentCompleted
 } = require('./src/kafka/eventHandlers');
 
 const PORT = process.env.PORT || 3002;
@@ -16,14 +17,15 @@ async function startServer() {
     await connectProducer();
     
     // Configurar consumer
-    const topics = ['user-registered', 'user-updated', 'user-deleted'];
+    const topics = ['user-registered', 'user-updated', 'user-deleted', 'payment-completed'];
     await subscribeToTopics(topics);
     
     // Definir handlers por topic
     const handlers = {
       'user-registered': handleUserRegistered,
       'user-updated': handleUserUpdated,
-      'user-deleted': handleUserDeleted
+      'user-deleted': handleUserDeleted,
+      'payment-completed': handlePaymentCompleted,
     };
     
     // Iniciar consumo de eventos

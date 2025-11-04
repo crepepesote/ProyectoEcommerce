@@ -1,17 +1,18 @@
 const Transaction = require('../models/Transaction');
 const { v4: uuidv4 } = require('uuid');
 
-/**
- * Handler cuando se crea una orden en store-service
- * Aquí puedes iniciar el proceso de pago automáticamente
- */
 async function handleOrderCreated(event) {
   try {
-    console.log('🛒 Nueva orden creada:', event);
+    console.log('🛒 Nueva orden creada - EVENTO COMPLETO:', JSON.stringify(event, null, 2)); // ⬅️ LOG COMPLETO
     
-    const { orderId, userId, total, details } = event.payload || event;
+    const { orderId, userId, userEmail, total, details } = event.payload || event;
 
-    // Verificar si ya existe una transacción para esta orden
+    console.log('📋 Datos extraídos del evento:'); // ⬅️ LOG DE DATOS
+    console.log('   - orderId:', orderId);
+    console.log('   - userId:', userId);
+    console.log('   - userEmail:', userEmail); // ⬅️ ESTE ES EL IMPORTANTE
+    console.log('   - total:', total);
+
     const existingTransaction = await Transaction.findOne({ 
       where: { orderId } 
     });
@@ -21,43 +22,27 @@ async function handleOrderCreated(event) {
       return;
     }
 
-    // Crear transacción en estado pendiente
+    // Crear transacción guardando el email
+    const transactionData = {
+      userId,
+      userEmail, // ⬅️ IMPORTANTE
+      details,
+      createdAt: event.timestamp
+    };
+
+    console.log('💾 Guardando transacción con data:', JSON.stringify(transactionData, null, 2)); // ⬅️ LOG
+
     const transaction = await Transaction.create({
       orderId,
       reference: `ORD-${orderId}-${Date.now()}`,
       status: 'pendiente',
       amount: total,
       paymentMethod: 'epayco',
-      data: JSON.stringify({
-        userId,
-        details,
-        createdAt: event.timestamp
-      }),
+      data: JSON.stringify(transactionData),
     });
 
     console.log(`✅ Transacción ${transaction.id} creada para orden ${orderId}`);
-
-    // Aquí podrías:
-    // 1. Iniciar pago automáticamente con ePayco
-    // 2. Generar link de pago y enviarlo por email
-    // 3. Crear solicitud de pago
-    
-    // Ejemplo: generar link de pago (requiere SDK de ePayco)
-    /*
-    const paymentLink = await epayco.createPaymentLink({
-      orderId,
-      amount: total,
-      description: `Orden #${orderId}`,
-      customerEmail: userEmail,
-    });
-    
-    // Publicar evento con el link de pago
-    await produce('payment-link-created', {
-      orderId,
-      paymentLink,
-      userId
-    });
-    */
+    console.log(`   - Data guardada: ${transaction.data}`); // ⬅️ VERIFICAR QUÉ SE GUARDÓ
 
   } catch (error) {
     console.error('❌ Error handling order-created event:', error);
